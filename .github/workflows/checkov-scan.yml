@@ -7,14 +7,63 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   scan:
+    name: Checkov Security Scan
     runs-on: ubuntu-latest
     steps:
+      - name: Pull ghcr.io/bridgecrewio/checkov:3.4.7
+        run: docker pull ghcr.io/bridgecrewio/checkov:3.4.7
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run Checkov
-        uses: bridgecrewio/checkov-action@v12
+      - name: Run Checkov - Terraform
+        run: |
+          docker run --rm -v "$PWD:/tf" --workdir /tf \
+            ghcr.io/bridgecrewio/checkov:3.4.7 \
+            -d /tf/terraform --framework terraform --soft-fail
+
+      - name: Run Checkov - Kubernetes
+        run: |
+          docker run --rm -v "$PWD:/tf" --workdir /tf \
+            ghcr.io/bridgecrewio/checkov:3.4.7 \
+            -d /tf/kubernetes --framework kubernetes --soft-fail
+
+      - name: Run Checkov - Dockerfile
+        run: |
+          docker run --rm -v "$PWD:/tf" --workdir /tf \
+            ghcr.io/bridgecrewio/checkov:3.4.7 \
+            -d /tf/dockerfile --framework dockerfile --soft-fail
+
+      - name: Generate SARIF report
+        run: |
+          docker run --rm -v "$PWD:/tf" --workdir /tf \
+            ghcr.io/bridgecrewio/checkov:3.4.7 \
+            -d /tf -o sarif --soft-fail
+
+      - name: Upload SARIF ke GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
         with:
-          directory: .
+          sarif_file: results.sarif
+
+      - name: Block pipeline jika ditemukan pelanggaran di Terraform
+        run: |
+          if docker run --rm -v "$PWD:/tf" --workdir /tf \
+            ghcr.io/bridgecrewio/checkov:3.4.7 \
+            -d /tf/terraform --framework terraform; then
+            echo "✅ Tidak ditemukan pelanggaran keamanan pada Terraform."
+          else
+            echo "❌ Checkov menemukan pelanggaran keamanan pada Terraform!"
+            echo "Periksa log job atau tab Security -> Code scanning untuk detail."
+            exit 1
+          fi
+
+      - name: Report sukses
+        if: success()
+        run: echo "✅ Semua scan berhasil."
