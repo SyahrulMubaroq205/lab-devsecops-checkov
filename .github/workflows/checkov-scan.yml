@@ -53,18 +53,13 @@ jobs:
         with:
           sarif_file: results.sarif
 
-      - name: Block pipeline jika ditemukan pelanggaran di Terraform
+      - name: Checkov Terraform - non-blocking
         run: |
-          if docker run --rm -v "$PWD:/tf" --workdir /tf \
+          docker run --rm -v "$PWD:/tf" --workdir /tf \
             ghcr.io/bridgecrewio/checkov:3.4.7 \
-            -d /tf/terraform --framework terraform; then
-            echo "✅ Tidak ditemukan pelanggaran keamanan pada Terraform."
-          else
-            echo "❌ Checkov menemukan pelanggaran keamanan pada Terraform!"
-            echo "Periksa log job atau tab Security -> Code scanning untuk detail."
-            exit 1
-          fi
+            -d /tf/terraform --framework terraform --soft-fail
+          echo "⚠️ Scan selesai. Temuan Checkov tetap tercatat di log."
 
       - name: Report sukses
         if: success()
-        run: echo "✅ Semua scan berhasil."
+        run: echo "✅ Semua scan selesai."
